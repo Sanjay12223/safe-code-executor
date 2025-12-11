@@ -1,0 +1,112 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Safe Code Executor</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2rem; max-width: 980px; }
+    h1 { font-size: 36px; margin-bottom: 0.5rem; }
+    textarea { width: 100%; height: 260px; font-family: monospace; font-size: 14px; padding:10px; box-sizing: border-box; }
+    pre { background:#f5f5f5; padding:12px; white-space: pre-wrap; min-height:60px; border-radius:4px; }
+    .muted { color:#666; font-size:14px; }
+    .controls { margin-top:8px; }
+    button { padding:8px 12px; cursor:pointer; }
+    .row { display:flex; gap:16px; align-items:center; margin-top:12px; }
+    .history { margin-top:18px; font-size:14px; }
+    .card { background:#fff; padding:12px; border-radius:6px; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+  </style>
+</head>
+<body>
+  <h1>Safe Code Executor</h1>
+
+  <form id="codeForm" class="card">
+    <textarea id="code" maxlength="5000">print('Hello')</textarea>
+    <div class="row">
+      <button id="runBtn" type="submit">Run</button>
+      <span id="status" class="muted"></span>
+    </div>
+  </form>
+
+  <h3>Output</h3>
+  <pre id="output">(no output)</pre>
+
+  <h4>Raw response</h4>
+  <pre id="raw">(no response yet)</pre>
+
+  <h3>History</h3>
+  <div id="history" class="history"></div>
+
+  <script>
+    const form = document.getElementById('codeForm');
+    const output = document.getElementById('output');
+    const raw = document.getElementById('raw');
+    const status = document.getElementById('status');
+    const runBtn = document.getElementById('runBtn');
+    const history = document.getElementById('history');
+
+    function addHistory(code, out, err, exitcode) {
+      const entry = document.createElement('div');
+      entry.className = 'card';
+      entry.style.marginBottom = '8px';
+      entry.innerHTML = `<strong>Exit:</strong> ${exitcode} &nbsp; <strong>T:</strong> ${new Date().toLocaleString()}
+        <div style="margin-top:8px; white-space:pre-wrap;"><strong>Code:</strong>\n${code}</div>
+        <div style="margin-top:8px; white-space:pre-wrap;"><strong>Output:</strong>\n${out || '(none)'}</div>
+        <div style="margin-top:8px; white-space:pre-wrap; color:#b00;"><strong>Stderr:</strong>\n${err || '(none)'}</div>`;
+      history.insertBefore(entry, history.firstChild);
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      output.textContent = "Running...";
+      raw.textContent = "(waiting...)";
+      status.textContent = "";
+      runBtn.disabled = true;
+
+      const code = document.getElementById('code').value;
+
+      try {
+        const res = await fetch('/run', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({code})
+        });
+
+        const text = await res.text();
+        raw.textContent = text;
+
+        let json = null;
+        try { json = JSON.parse(text); } catch (err) { /* ignore */ }
+
+        if (!res.ok) {
+          status.textContent = `HTTP ${res.status}`;
+          if (json && json.error) {
+            output.textContent = json.error;
+          } else {
+            output.textContent = text || `HTTP ${res.status}`;
+          }
+        } else {
+          status.textContent = `HTTP ${res.status}`;
+          if (json) {
+            if (json.output && json.output.length) {
+              output.textContent = json.output;
+            } else if (json.stderr && json.stderr.length) {
+              output.textContent = json.stderr;
+            } else {
+              output.textContent = JSON.stringify(json, null, 2);
+            }
+            addHistory(code, json.output, json.stderr, json.exitcode);
+          } else {
+            output.textContent = text;
+            addHistory(code, text, "", 0);
+          }
+        }
+      } catch (err) {
+        output.textContent = "Request failed: " + err.toString();
+        raw.textContent = "";
+      } finally {
+        runBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
